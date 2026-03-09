@@ -1,0 +1,298 @@
+---
+title: "TP Regression Multiple"
+author: "Mohammed Adel BERRACHED"
+date: "2026-03-08"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# Données :
+
+```{r Données}
+poumon$IMC = poumon$POIDS / poumon$TAILLE_EN_M^2
+head(poumon)
+```
+
+# Analyse Exploratoire des variable
+
+```{r Age-TLCO}
+  plot(poumon$AGE, poumon$TLCO)
+```
+
+On observe que la capacité des poumons à transférer l’oxygène dans le sang diminue avec l'âge.
+
+## Selection de Variables
+
+```{r Selection de variable}
+  données = poumon %>% select(TLCO, AGE, TAILLE_EN_M, POIDS, IMC)
+  pairs(données, pch = 3, col = "blue")
+```
+
+## Initialisation d'un modèle de régression
+
+```{r regression  linéaire}
+  modelTLCO <- lm(TLCO~AGE, data=poumon)
+  summary(modelTLCO)
+
+```
+
+## Intérpretation des resultats du modèle
+
+Notre modèle essaie de trouver les meilleurs coefficients alpha et beta tel que : TLCO = beta + alpha x Age beta ou (Intercept): alpha = -0.30460 : signifie que quand l'age d'une personne augmente d'un an, le TLCO diminue en moyenne de 0.3046 unités
+
+On vérifie la significativité de ces coefficients avec la colonne Pr(\>\|t\|), qui nous donne p-valeur = 2e-16 (très petit)
+
+La performance de notre modéle est mesuré avec les deux valeurs des: Erreur standards risiduelle : les prédictions du modèle ont une erreur moyenne d'environ 6.831 R² : 40.6 % de la variabilité des valeurs du TLCO est expliquée par l'âge.
+
+Les predictions du modèle sont représentées part la figure ci dessous.
+
+```{r tracé du modèle}
+  plot(poumon$AGE, poumon$TLCO)
+  abline(modelTLCO)
+  
+  pred.frame<- data.frame(AGE=20:95)
+  pc<- predict(modelTLCO, interval="confidence",newdata=pred.frame)
+  pp<- predict(modelTLCO, interval="prediction",newdata=pred.frame)
+  pp99<- predict(modelTLCO, interval='prediction', newdata=pred.frame, level=0.99)
+  matlines(pred.frame, pc[,2:3], lty=c(2,2), col="blue")
+  matlines(pred.frame, pp[,2:3], lty=c(3,3), col="red")
+  matlines(pred.frame, pp99[,2:3], lty=c(4,4), col="magenta")
+  
+  legend("topleft",c("confiance 0.95","confiance 0.99","prediction"),lty=c(1,1.5), col=c("blue","magenta","red"))
+```
+
+Comme nos données pc et pp comprennent les individus de 20 a 95, la 21 eme ligne de pc represente la valeurs predite par le modèle et l'interval de confiance (par défaut a 95%)
+
+```{r pc}
+  pc[21,]
+```
+
+et l'interval de prédiction pour un nouvel individu de 40 ans est obtenu de la 21eme ligne de pp :[19.7 , 46.64]
+
+```{r pp}
+  pp[21,]
+```
+
+```{r Astuce}
+  s<- summary(modelTLCO)
+  prev<- s$coef[1,1]+s$coef[2,1]*pred.frame$AGE
+  prev
+```
+
+```{r residus}
+  res <- s$res
+  plot(données$AGE, res)
+  plot(données$TLCO, res)
+```
+
+Les residus en fonction de l'age sont bien repartie de facon aléatoire mais c'est pas le cas en fonction de TLCO e qui suggère que notre modèle pourrait ne pas etre tres adapté
+
+```{r }
+  shapiro.test(res)
+  hist(res)
+```
+
+```{r outlyers}
+  resstud <-rstudent(modelTLCO)
+  plot(poumon$AGE, resstud)
+  abline(h=2.5, lty=2, col="red")
+  abline(h=3, lty=2, col="magenta")
+```
+
+```{r outlyers 2}
+  trop <- which(abs(resstud)>2.5)
+trop
+
+out<-poumon[trop,]
+out[c(1:7,13)]
+```
+
+```{r outlyers 3}
+  trop <- which(abs(resstud)>3)
+  trop
+```
+
+seul un individu a le résidu de student supérieur à 3 en valeur absolue (le 137) ON voit que la personne est un homme jeune, grand, habitant BOrdeaux et qui réalise le maximum des valeurs de TLCO. Il est seul a dépasser l'intervalle de prédiction à 99%
+
+## Critères de qualité du modèle :
+
+On separe les données en deux partie les données d'apprentissage et les données test avant d'initialiser le modèle
+
+```{r train test split}
+  tr <- sample(1:nrow(poumon),225)
+  train <- poumon[tr,]
+  test <- poumon[-tr,]
+  
+  model<-lm(TLCO~AGE , data=train)
+  pc<- predict(model, interval="prediction",newdata=test)
+```
+
+le pourcentage d’individus dont la valeur de TLCO est dans l’intervalle de prédiction est donné par:
+
+```{r pourcentage dedans}
+  I <- (test$TLCO >= pc[, "lwr"]) & (test$TLCO <= pc[, "upr"])
+  pourcentage <- mean(I) * 100
+  pourcentage
+```
+
+Et le R² ajusté :
+
+```{r R² ajusté }
+  y_obs <- test$TLCO
+  y_pred <- pc[, "fit"]
+  R2 <- 1 - sum((y_obs - y_pred)^2) / sum((y_obs - mean(y_obs))^2)
+
+  n = length(test$TLCO)
+  R2_adj_test<- 1-(1-R2)*(n-1)/(n-2)
+  R2_adj_test
+```
+
+## Preparation du modèle linéaire multiple : 
+
+```{r TLCO et sexe}
+  model_sexe <- lm(TLCO~Sexe, data=poumon)
+  summary(model_sexe)
+```
+
+SexeM (9.89) : les hommes ont en moyenne un TLCO supérieur de 9.89 unités par rapport aux femmes avec une confirmation que cette valeur est significative (p-valuer=2e-16) et R²=0.312. Intercept (25.35) : TLCO moyen chez les femmes.
+
+```{r TLCO et cIMC}
+  poumon$cBMI<- ifelse(poumon$BMI<25,"normal",ifelse(poumon$BMI<30,"surpoids","obese"))
+  poumon$cBMI <- ordered(poumon$cBMI, levels=c("normal","surpoids", "obese"))
+  table(poumon$cBMI)
+```
+
+```{r}
+  mean(poumon$TLCO)
+```
+
+```{r}
+  tapply(poumon$TLCO,poumon$cBMI,FUN=mean)
+```
+
+```{r}
+  modelcBMI<-lm(TLCO~cBMI, data=poumon)
+  summary(modelcBMI)
+```
+
+sans ordonner:
+
+```{r}
+  poumon$cBMI<- ifelse(poumon$BMI<25,"normal",ifelse(poumon$BMI<30,"surpoids","obese"))
+  modelcBMI<-lm(TLCO~cBMI, data=poumon)
+  summary(modelcBMI)
+```
+
+# Régression linéaire multiple :
+
+on commence par tracer les nuages de points entre TLCO et les variables TLCO, Origine, Sexe, Age, Taille POIDS, BMI
+
+```{r pairs}
+  pairs(données, pch = 3, col = "blue", main = "Titre")
+```
+
+```{r Initialisation du modèle linéaire multiple}
+  modelTLCO <- lm(TLCO~AGE+origine+Sexe+TAILLE_EN_M+POIDS+IMC, data=poumon)
+  summary(modelTLCO)
+```
+
+On remarque les coefficients ne sont pas les memes comparés a ceux des modèle simples On commence a selectionner les variables pou optimiser notre modèle en enlevant les variables qui ont la plus grandes p-valeurs successivement en commencant dans notre cas par le poids :
+
+```{r feature selection}
+  modelTLCO <- lm(TLCO~AGE+origine+Sexe+TAILLE_EN_M, data=poumon)
+  summary(modelTLCO)
+```
+
+Les coefficients changent a chaque pas car elles dependent des autres variables du modèle.
+
+## Residus :
+
+```{r residus lin multiple}
+  res <- resid(modelTLCO)
+  y_pred <- fitted(modelTLCO)
+  plot(y_pred, res, xlab = "Valeurs prédites", ylab = "Résidus", main = "Nuage des résidus vs valeurs prédites", pch = 19, col = "blue")
+  abline(h = 0, lty = 2, col = "red")
+```
+
+Comme on peut l'observer, on a obtenu une 'bonne' distribution des residus (distribution normale).
+
+```{r matrice}
+  layout(matrix(1:4,2,2))
+  plot(modelTLCO)
+```
+
+```{r}
+  res<-s$res
+  shapiro.test(res)
+
+```
+
+```{r}
+hist(res)
+pc<- predict(modelTLCO, interval="prediction",newdata=poumon)
+plot(pc[,1], poumon$TLCO)
+```
+
+```{r train test split}
+  tr <- sample(1:nrow(poumon),225)
+  train <- poumon[tr,]
+  test <- poumon[-tr,]
+  model <- lm(TLCO~AGE+origine+Sexe+TAILLE_EN_M, data=poumon)
+  pc<- predict(model, interval="prediction",newdata=test)
+```
+
+## Calcule des indicateurs :
+
+```{r }
+  #include=TRU
+  good<-(pc[,2]<test$TLCO)*(pc[,3]>test$TLCO)
+  indic1<-sum(good)/length(good)
+  SCE<-sum((pc[,1]-mean(test$TLCO))^2)
+  SCT<-sum((mean(test$TLCO)-test$TLCO)^2)
+  SCR<-sum((pc[,1]-test$TLCO)^2)
+  indic2<-SCE/SCT
+  indic1
+  indic2
+
+```
+
+## Validation Croisée :
+
+```{r cross validation}
+  set.seed(123)  
+  B <- 100       
+
+  # vecteurs pour stocker les indicateurs
+  indic1_vec <- numeric(B)  # pourcentage TLCO dans l'intervalle de prédiction
+  indic2_vec <- numeric(B)  # R² sur l'échantillon test
+  
+  for (b in 1:B) {
+    
+    tr <- sample(1:nrow(poumon), 225)
+    train <- poumon[tr, ]
+    test <- poumon[-tr, ]
+    
+    model <- lm(TLCO ~ AGE + origine + Sexe + TAILLE_EN_M, data=train)
+    
+    pc <- predict(model, interval="prediction", newdata=test)
+    
+    
+    good <- (pc[,2] < test$TLCO) * (pc[,3] > test$TLCO)
+    indic1_vec[b] <- sum(good)/length(good)
+    
+    SCE <- sum((pc[,1] - mean(test$TLCO))^2)
+    SCT <- sum((mean(test$TLCO) - test$TLCO)^2)
+    indic2_vec[b] <- SCE / SCT
+  }
+  
+  par(mfrow=c(1,2))
+  
+  boxplot(indic1_vec, main="Pourcentage TLCO dans l'intervalle",
+          ylab="Pourcentage", col="lightblue")
+  
+  boxplot(indic2_vec, main="R² sur l'échantillon test",
+          ylab="R²", col="lightgreen")
+```
